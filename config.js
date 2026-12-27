@@ -1,3 +1,7 @@
-/* Set this to the public catalog API URL after the database/API is deployed.
-   Leave empty for the static preview. Never put BOT_TOKEN or private secrets here. */
-window.RT_CONFIG = { API_BASE: "" };
+
+/* RT Anime Hub - Supabase Configuration */
+window.RT_CONFIG = {
+  API_BASE: "",
+  SUPABASE_URL: "https://tisinixdocumigokvfwl.supabase.co",
+  SUPABASE_KEY: "sb_publishable_em3U__F7UussiUj4vvu98w_az3VHy-m"
+};
