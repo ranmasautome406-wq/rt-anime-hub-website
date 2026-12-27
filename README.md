@@ -25,3 +25,4 @@ Episode fields: `number`, `official_url`, `own_video_url`, `telegram_post_url`.
 - Do not put Telegram bot tokens, webhook secrets, database service-role keys, or other private credentials in `config.js` or frontend code.
 - `own_video_url` is only for videos you created or are authorized to distribute. For third-party anime episodes, use official streaming links.
 - Free hosting may sleep or change limits; do not promise uninterrupted streaming or 24/7 availability.
+Deployment trigger update
