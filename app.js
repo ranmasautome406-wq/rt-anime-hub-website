@@ -1,41 +1,48 @@
 
 const $ = (s) => document.querySelector(s);
 
-const state = { anime: [], filtered: [] };
+const state = {
+  anime: [],
+  filtered: []
+};
 
 $('#year').textContent = new Date().getFullYear();
 
 function esc(v = '') {
   return String(v).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;',
-    '"': '&quot;', "'": '&#39;'
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
   }[c]));
 }
 
 function normalize(item) {
-  const relations = item.anime_genres || [];
-
-  const genres = Array.isArray(item.genres)
-    ? item.genres
-    : relations.map(x => x.genres?.name).filter(Boolean);
-
   return {
     id: item.id,
     title: item.title || item.name || 'Untitled',
     poster: item.poster_url || item.image_url || '',
     synopsis: item.synopsis || item.description || '',
-    genres,
+    genres: [],
     status: item.airing_status || item.status || 'Unknown',
-    episodes: (item.episodes || []).map(ep => ({
-      number: ep.episode_number ?? ep.number,
-      title: ep.title || '',
-      official_url: ep.official_url || '',
-      own_video_url: ep.own_video_url || '',
-      telegram_post_url: ep.telegram_post_url || ''
-    })),
+    episodes: [],
     official_url: item.official_url || '',
     telegram_post_url: item.telegram_post_url || ''
   };
+}
+
+function showCatalogError(message) {
+  $('#catalog-grid').innerHTML = `
+    <div class="empty">
+      <div class="empty-icon">!</div>
+      <h3>Could not load anime library</h3>
+      <p>${esc(message)}</p>
+      <p>Please check the Supabase connection and refresh.</p>
+    </div>`;
+
+  $('#anime-count').textContent = '0';
+  $('#result-count').textContent = 'Connection error';
 }
 
 async function loadCatalog() {
@@ -44,36 +51,57 @@ async function loadCatalog() {
   const key = config.SUPABASE_KEY;
 
   if (!url || !key || key === 'YOUR_PUBLISHABLE_KEY') {
-    console.warn('Supabase configuration is missing.');
+    const message = 'Supabase configuration is missing. Check config.js.';
+    console.error(message);
+    showCatalogError(message);
     return;
   }
 
   const endpoint =
     `${url.replace(/\/$/, '')}/rest/v1/anime` +
-    '?select=*,anime_genres(genres(*)),episodes(*)' +
-    '&publication_status=eq.published' +
-    '&order=title.asc';
+    '?select=id,title,slug,synopsis,poster_url,airing_status,publication_status,official_url,telegram_post_url' +
+    '&publication_status=eq.published&order=title.asc';
 
   try {
     const res = await fetch(endpoint, {
+      method: 'GET',
       headers: {
         apikey: key,
-        Authorization: `Bearer ${key}`
-      }
+        Authorization: `Bearer ${key}`,
+        Accept: 'application/json'
+      },
+      cache: 'no-store'
     });
 
+    const body = await res.text();
+
     if (!res.ok) {
-      const message = await res.text();
-      throw new Error(`Supabase error ${res.status}: ${message}`);
+      let detail = body;
+
+      try {
+        const parsed = JSON.parse(body);
+        detail = parsed.message || parsed.details || parsed.hint || body;
+      } catch (_) {}
+
+      throw new Error(`Supabase HTTP ${res.status}: ${detail}`);
     }
 
-    const data = await res.json();
+    const data = body ? JSON.parse(body) : [];
+
+    if (!Array.isArray(data)) {
+      throw new Error('Unexpected Supabase response format.');
+    }
 
     state.anime = data.map(normalize);
     render();
 
+    console.info(
+      `RT Anime Hub: loaded ${state.anime.length} published anime.`
+    );
+
   } catch (error) {
     console.error('Catalog loading failed:', error);
+    showCatalogError(error.message || 'Unknown catalog loading error.');
   }
 }
 
@@ -85,7 +113,7 @@ function render() {
   state.filtered = state.anime.filter(a =>
     (!q || a.title.toLowerCase().includes(q)) &&
     (!g || a.genres.includes(g)) &&
-    (!s || a.status === s)
+    (!s || a.status.toLowerCase() === s.toLowerCase())
   );
 
   $('#anime-count').textContent = state.anime.length;
@@ -97,10 +125,16 @@ function render() {
     grid.innerHTML = `
       <div class="empty">
         <div class="empty-icon">✧</div>
-        <h3>${state.anime.length ? 'No matching anime' : 'Your anime library starts here'}</h3>
-        <p>${state.anime.length
-          ? 'Try another title or filter.'
-          : 'No published anime found in the database yet.'}</p>
+        <h3>
+          ${state.anime.length
+            ? 'No matching anime'
+            : 'Your anime library starts here'}
+        </h3>
+        <p>
+          ${state.anime.length
+            ? 'Try another title or filter.'
+            : 'No published anime found in the database yet.'}
+        </p>
       </div>`;
     return;
   }
@@ -109,12 +143,16 @@ function render() {
     <article class="anime-card" data-index="${i}" tabindex="0">
       <div class="poster">
         ${a.poster
-          ? `<img src="${esc(a.poster)}" alt="${esc(a.title)} poster"
-             loading="lazy" onerror="this.parentElement.textContent='✧'">`
+          ? `<img src="${esc(a.poster)}"
+              alt="${esc(a.title)} poster"
+              loading="lazy"
+              onerror="this.parentElement.textContent='✧'">`
           : '✧'}
       </div>
+
       <div class="card-info">
         <h3>${esc(a.title)}</h3>
+
         <div class="tags">
           <span class="tag">${esc(a.status)}</span>
           ${a.genres.slice(0, 2).map(x =>
@@ -141,31 +179,17 @@ function render() {
 }
 
 function showDetails(a) {
-  const episodes = a.episodes.map((ep, i) => {
-    const links = [
-      ep.official_url && ['Official streaming', ep.official_url],
-      ep.own_video_url && ['RT Anime Hub video', ep.own_video_url],
-      ep.telegram_post_url && ['Telegram original post', ep.telegram_post_url]
-    ].filter(Boolean);
-
-    return `
-      <div class="link-row">
-        <span>Episode ${esc(ep.number ?? i + 1)}</span>
-        <span>
-          ${links.map(([label, url]) =>
-            `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>`
-          ).join(' · ') || 'No links added'}
-        </span>
-      </div>`;
-  }).join('');
-
   const general = [
     a.official_url && ['Official page', a.official_url],
-    a.telegram_post_url && ['Telegram original post', a.telegram_post_url]
+    a.telegram_post_url && [
+      'Telegram original post',
+      a.telegram_post_url
+    ]
   ].filter(Boolean);
 
   $('#modal-content').innerHTML = `
     <p class="eyebrow">ANIME DETAILS</p>
+
     <h2 class="detail-title">${esc(a.title)}</h2>
 
     <div class="tags">
@@ -183,14 +207,19 @@ function showDetails(a) {
         ${general.map(([label, url]) => `
           <div class="link-row">
             <span>${esc(label)}</span>
-            <a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a>
+            <a href="${esc(url)}"
+               target="_blank"
+               rel="noopener">Open ↗</a>
           </div>
         `).join('')}
       </div>` : ''}
 
     <h3>Episodes</h3>
+
     <div class="link-list">
-      ${episodes || '<p class="muted">No episodes added yet.</p>'}
+      <p class="muted">
+        Episode links will appear here when episode data is connected.
+      </p>
     </div>
 
     <p class="notice">
